@@ -127,7 +127,7 @@ def bounded_content(content):
 def build_context(conn, task_id):
     """Render the existing bounded context, keeping facade patch seams intact."""
     import time
-    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db as kb, kanban_db_context as context
     from hermes_cli.kanban_evidence import append_evidence_context
 
     task = kb.get_task(conn, task_id)
@@ -135,14 +135,14 @@ def build_context(conn, task_id):
         raise ValueError(f"unknown task {task_id}")
     now = int(time.time())
     lines = []
-    kb._ctx_header(lines, task)
+    context._ctx_header(lines, task)
     append_evidence_context(lines, conn, task)
     append_context(lines, conn, task)
-    kb._ctx_attachments(lines, kb.list_attachments(conn, task_id))
-    kb._ctx_prior_attempts(lines, conn, task_id, now)
-    kb._ctx_parent_results(lines, conn, task_id, now)
-    kb._ctx_role_history(lines, conn, task, now)
-    kb._ctx_comments(lines, kb.list_comments(conn, task_id), now)
+    context._ctx_attachments(lines, kb.list_attachments(conn, task_id))
+    context._ctx_prior_attempts(lines, conn, task_id, now)
+    context._ctx_parent_results(lines, conn, task_id, now)
+    context._ctx_role_history(lines, conn, task, now)
+    context._ctx_comments(lines, kb.list_comments(conn, task_id), now)
     return "\n".join(lines).rstrip() + "\n"
 
 

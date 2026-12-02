@@ -224,6 +224,12 @@ _REAL_EVIDENCE_TOOLS = {
     "mcp__braintools__buscar_protocolo",
     "mcp__braintools__obtener_fulltext",
     "mcp__braintools__sintetizar_paper",
+    "mcp__braintools__evidencia_local",
+    "mcp__braintools__evidencia_verificar",
+    "mcp__braintools__evidencia_sintesis",
+    "mcp__braintools__evidencia_claim",
+    "mcp__braintools__evidencia_extraer",
+    "mcp__braintools__evidencia_revision",
 }
 _ROUTER_ONLY_TOOLS = {
     "mcp__braintools__deep_research_route",

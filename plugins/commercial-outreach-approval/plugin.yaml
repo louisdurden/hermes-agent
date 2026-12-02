@@ -1,0 +1,7 @@
+name: commercial-outreach-approval
+version: "0.5.0"
+description: "Aprueba payloads exactos por canal y separa recibo, despacho e idempotencia durable."
+author: "Alfred"
+hooks:
+  - pre_tool_call
+  - post_gateway_admission
