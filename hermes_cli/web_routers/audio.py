@@ -607,6 +607,37 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
         await ws.close()
 
 
+@router.websocket("/api/audio/gemini-live")
+async def gemini_live_ws(ws: WebSocket) -> None:
+    """Use a local Desktop voice ticket for Gemini's bidirectional audio."""
+    from agent.gemini_live_bridge import GeminiLiveSession
+    from hermes_cli.config import get_env_value
+
+    if not _ws_auth_ok(ws, socket="gemini-live"):
+        await ws.close(code=4401)
+        return
+    grant = getattr(ws, "_hermes_native_grant", None)
+    if grant is None or not _ws_request_is_allowed(ws):
+        await ws.close(code=4403)
+        return
+    profile = (ws.query_params.get("profile") or "").strip() or None
+    with grant_home_scope(grant), _config_profile_scope(profile):
+        key = (get_env_value("GEMINI_API_KEY") or "").strip()
+        session = GeminiLiveSession(key) if key else None
+    await ws.accept(subprotocol=getattr(ws, "_hermes_ws_subprotocol", None))
+    if session is None:
+        await ws.send_json({"type": "bridge_error", "error": "Gemini Live credential unavailable"})
+        await ws.close(code=4404)
+        return
+    try:
+        await session.run(ws)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            await ws.close()
+
+
 @router.websocket("/api/audio/speak-stream")
 async def speak_stream_ws(ws: WebSocket) -> None:
     """Streaming TTS for the desktop: text in, raw int16 PCM frames out.

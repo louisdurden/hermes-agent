@@ -7,7 +7,7 @@ import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { triggerHaptic } from '@/lib/haptics'
 import { hostHas } from '@/lib/host-capabilities'
-import { Ear, EarOff, iconSize, Layers3, Loader2, Square } from '@/lib/icons'
+import { Ear, EarOff, iconSize, Layers3, Loader2, Square, Zap } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { recordAction } from '@/store/desktop-metrics'
 import { $hudMode, closeHud, resetHudLayout } from '@/store/hud'
@@ -58,6 +58,8 @@ export function ComposerControls({
   conversation,
   disabled,
   foldVoice = false,
+  geminiLiveActive = false,
+  onToggleGeminiLive,
   hasComposerPayload,
   hideModelPill = false,
   minimal = false,
@@ -79,6 +81,8 @@ export function ComposerControls({
   conversation: ConversationProps
   disabled: boolean
   foldVoice?: boolean
+  geminiLiveActive?: boolean
+  onToggleGeminiLive?: () => void
   hasComposerPayload: boolean
   hideModelPill?: boolean
   minimal?: boolean
@@ -157,6 +161,22 @@ export function ComposerControls({
             </>
           )}
           {voiceControls}
+          {onToggleGeminiLive ? (
+            <Tip label={geminiLiveActive ? 'End Gemini Live call' : 'Start Gemini Live call'} placement="control">
+              <Button
+                aria-label={geminiLiveActive ? 'End Gemini Live call' : 'Start Gemini Live call'}
+                aria-pressed={geminiLiveActive}
+                className={cn(GHOST_ICON_BTN, geminiLiveActive && ACTIVE_ICON_BTN)}
+                disabled={disabled && !geminiLiveActive}
+                onClick={onToggleGeminiLive}
+                size="icon"
+                type="button"
+                variant="ghost"
+              >
+                <Zap className={iconSize.sm} />
+              </Button>
+            </Tip>
+          ) : null}
         </>
       )}
       {renderSteerButton(busy, busyAction, onSteer, disabled, c.steer)}

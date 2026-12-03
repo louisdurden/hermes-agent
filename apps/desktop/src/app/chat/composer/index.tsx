@@ -81,6 +81,7 @@ import { useComposerUndo } from './hooks/use-composer-undo'
 import { useComposerUrlDialog } from './hooks/use-composer-url-dialog'
 import { useComposerVoice } from './hooks/use-composer-voice'
 import { useEmojiCompletions } from './hooks/use-emoji-completions'
+import { useGeminiLiveConversation } from './hooks/use-gemini-live-conversation'
 import { useComposerMicroActions } from './hooks/use-micro-actions'
 import { useMiddlewareSubmit } from './hooks/use-middleware-submit'
 import { useSlashCompletions } from './hooks/use-slash-completions'
@@ -1140,6 +1141,9 @@ export function ChatBar({
   // dispatchSubmitRef — no effect needed for a plain mirror.
   voiceStopRef.current = { active: voiceConversationActive, end: endConversation }
 
+  const geminiLive = useGeminiLiveConversation(scope.profile ?? null)
+  const geminiLiveActive = geminiLive.status !== 'idle' && geminiLive.status !== 'error'
+
   const contextMenu = (
     <ContextMenu
       onInsertText={insertText}
@@ -1172,6 +1176,7 @@ export function ChatBar({
       }}
       disabled={controlsDisabled(disabled, backendTransition)}
       foldVoice={foldVoice}
+      geminiLiveActive={geminiLiveActive}
       hasComposerPayload={hasComposerPayload}
       hideModelPill={guidedChat}
       minimal={minimal || chatOnboardingSolo}
@@ -1182,6 +1187,10 @@ export function ChatBar({
         queueDraft()
       }}
       onToggleAutoSpeak={handleToggleAutoSpeak}
+      onToggleGeminiLive={scope.connectionId ? undefined : () => {
+        if (geminiLiveActive) {geminiLive.end()}
+        else {void geminiLive.start()}
+      }}
       state={state}
       voiceStatus={voiceStatus}
     />
