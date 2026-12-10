@@ -51,6 +51,7 @@ def _save(path, state):
 def task_causes(conn, board, result=None):
     from hermes_cli import kanban_tree_budget as budget
     from hermes_cli import kanban_db_dispatch as dispatch
+    from hermes_cli.kanban_db_respawn_guard import _RESPAWN_BLOCKER_RE
     from hermes_cli.profiles import profile_exists
     reasons = {}
     if result:
@@ -79,7 +80,7 @@ def task_causes(conn, board, result=None):
             reason = 'perfil inexistente (o lane externa sin worker Hermes)'
         else:
             failure = conn.execute('SELECT last_failure_error FROM tasks WHERE id=?', (task_id,)).fetchone()[0]
-            reason = ('credenciales/cuota' if dispatch._RESPAWN_BLOCKER_RE.search(failure or '')
+            reason = ('credenciales/cuota' if _RESPAWN_BLOCKER_RE.search(failure or '')
                       else reasons.get(task_id, 'causa no confirmada (spawn/capacidad/PATH)'))
         causes.append(f'{board}/{task_id}: {reason}')
     return causes

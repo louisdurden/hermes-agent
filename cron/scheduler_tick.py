@@ -189,9 +189,12 @@ def _tick_admitted(
         # re-arms next_run_at on completion, so no catch-up queue is needed.
         _results: list = []
         _all_futures: list = []
-        pool = _sched._get_parallel_pool(_max_workers)
+        reserved_job, reserved_limit = _sched._reserved_parallel_slot(_max_workers)
+        bulk_workers = reserved_limit - 1 if reserved_limit is not None else _max_workers
+        pool = _sched._get_parallel_pool(bulk_workers)
         for job in due_jobs:
-            fut = _sched._submit_with_guard(job, pool, _process_job)
+            executor = _sched._get_parallel_pool(1, reserved=True) if job["id"] == reserved_job else pool
+            fut = _sched._submit_with_guard(job, executor, _process_job)
             if fut is None:
                 continue
             _all_futures.append(fut)

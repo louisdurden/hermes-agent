@@ -114,8 +114,9 @@ def quota_state():
         paused = state['paused']
         if not isinstance(paused, (bool, list)):
             return None
-        # A known pause remains authoritative even if the quota service is down.
-        if paused:
+        # The guardian lists paused cron job IDs. Only a boolean true is a
+        # global pause; cron IDs leave Kanban subject to the live quota threshold.
+        if paused is True:
             return {'used_pct': None, 'projected_pct': None, 'paused': True}
         script = Path.home() / '.claude/scripts/codex_quota.py'
         key = (str(home), str(script))

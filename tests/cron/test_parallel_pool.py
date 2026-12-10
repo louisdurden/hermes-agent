@@ -233,3 +233,62 @@ class TestSyncMode:
         barrier.wait()
         time.sleep(0.1)
         sched._shutdown_parallel_pool()
+
+
+def test_reserved_job_starts_during_recovery_without_exceeding_cap(monkeypatch):
+    """Bulk recovery can fill two slots while its queued work leaves the third available."""
+    import cron.scheduler as sched
+
+    priority = "continuity"
+    bulk = [f"recovery-{i}" for i in range(8)]
+    jobs = [{"id": jid, "enabled": True, "schedule": "every 5m"} for jid in bulk + [priority]]
+    monkeypatch.setattr(
+        sched, "load_config",
+        lambda: {"cron": {"max_parallel_jobs": 3, "reserved_parallel_job": priority}},
+    )
+    monkeypatch.setattr(sched, "_resolve_max_parallel_workers", lambda: 3)
+    monkeypatch.setattr(sched, "get_due_jobs", lambda: jobs)
+    monkeypatch.setattr(sched, "create_execution", lambda job_id, **_: {"id": job_id})
+    monkeypatch.setattr(sched, "note_cron_execution", lambda *_: None)
+    monkeypatch.setattr(sched, "_sweep_stale_inflight_for_tick", lambda *_: None)
+    monkeypatch.setattr(sched, "_sweep_mcp_orphans_when_all_done", lambda *_: None)
+    monkeypatch.setattr("cron.scheduler_tick._advance_or_drop_recurring", lambda _, due: due)
+
+    release = threading.Event()
+    entered = threading.Event()
+    both_bulk_started = threading.Event()
+    guard = threading.Lock()
+    started = []
+    running = 0
+    peak = 0
+
+    def run(job, *_):
+        nonlocal running, peak
+        with guard:
+            started.append(job["id"])
+            running += 1
+            peak = max(peak, running)
+            if sum(jid != priority for jid in started) == 2:
+                both_bulk_started.set()
+            if job["id"] == priority:
+                entered.set()
+        try:
+            assert release.wait(10)
+            return True
+        finally:
+            with guard:
+                running -= 1
+
+    monkeypatch.setattr(sched, "_process_due_job", run)
+    try:
+        assert sched.tick(verbose=False, sync=False) == len(jobs)
+        assert both_bulk_started.wait(3)
+        assert entered.wait(3), "the continuity job waited behind the recovery batch"
+        assert sched.tick(verbose=False, sync=False) == 0
+    finally:
+        release.set()
+        sched._shutdown_parallel_pool()
+
+    assert peak == 3
+    assert started.count(priority) == 1
+    assert sorted(started) == sorted(bulk + [priority])

@@ -564,8 +564,10 @@ def _is_cron_silence_response(text: str) -> bool:
 # Keyed by profile home: one host gateway multiplexes every profile, and ``max_parallel_jobs`` is a
 # per-profile config key — a single process-global pool is sized by whichever profile ticked first
 # and then imposes that limit on all the others.
-_parallel_pools: dict[str, concurrent.futures.ThreadPoolExecutor] = {}
-_parallel_pool_max_workers: dict[str, Optional[int]] = {}
+_PoolKey = str | tuple[str, str]
+_parallel_pools: dict[_PoolKey, concurrent.futures.ThreadPoolExecutor] = {}
+_parallel_pool_max_workers: dict[_PoolKey, Optional[int]] = {}
+_parallel_slot_reservations: dict[str, tuple[Optional[str], Optional[int]]] = {}
 
 
 def _inflight_key(job_id: str, home: Optional[Path | str] = None) -> tuple:
@@ -1187,7 +1189,26 @@ def _cron_inactivity_seconds() -> float:
         return 600.0
 
 
-def _get_parallel_pool(max_workers: Optional[int]) -> concurrent.futures.ThreadPoolExecutor:
+def _reserved_parallel_slot(max_workers: Optional[int]) -> tuple[Optional[str], Optional[int]]:
+    """Pin the reserved job and its total limit for this profile's pool lifetime.
+
+    Changing the partition while the old executor drains could exceed the total limit.
+    Activate changes to this setting by draining and restarting the scheduler.
+    """
+    home = hermes_home_key(_remember_inflight_home(_get_hermes_home()))
+    if home not in _parallel_slot_reservations:
+        cron_config = (load_config() or {}).get("cron", {})
+        job_id = cron_config.get("reserved_parallel_job") if isinstance(cron_config, dict) else None
+        if isinstance(job_id, str) and job_id.strip() and max_workers is not None and max_workers > 1:
+            _parallel_slot_reservations[home] = (job_id.strip(), max_workers)
+        else:
+            _parallel_slot_reservations[home] = (None, None)
+    return _parallel_slot_reservations[home]
+
+
+def _get_parallel_pool(
+    max_workers: Optional[int], *, reserved: bool = False
+) -> concurrent.futures.ThreadPoolExecutor:
     """Return (or create) the persistent parallel pool for the ACTIVE profile.
 
     Pools are per profile home because ``cron.max_parallel_jobs`` is a per-profile config key:
@@ -1195,14 +1216,15 @@ def _get_parallel_pool(max_workers: Optional[int]) -> concurrent.futures.ThreadP
     first and then silently imposes that profile's limit on every other profile.
     """
     home = hermes_home_key(_remember_inflight_home(_get_hermes_home()))
-    pool = _parallel_pools.get(home)
-    if pool is None or _parallel_pool_max_workers.get(home) != max_workers:
+    key = (home, "reserved") if reserved else home
+    pool = _parallel_pools.get(key)
+    if pool is None or _parallel_pool_max_workers.get(key) != max_workers:
         if pool is not None:
             pool.shutdown(wait=False, cancel_futures=False)
         pool = concurrent.futures.ThreadPoolExecutor(
-            max_workers=max_workers, thread_name_prefix="cron-parallel")
-        _parallel_pools[home] = pool
-        _parallel_pool_max_workers[home] = max_workers
+            max_workers=max_workers, thread_name_prefix="cron-reserved" if reserved else "cron-parallel")
+        _parallel_pools[key] = pool
+        _parallel_pool_max_workers[key] = max_workers
     return pool
 
 
@@ -1214,11 +1236,13 @@ def discard_parallel_pools(home_keys) -> None:
     home ever ticked, and a deleted profile's pool was never reclaimed. ``wait=False`` so the
     ticker is never blocked; queued work still drains before the executor dies.
     """
-    for key in list(home_keys):
-        pool = _parallel_pools.pop(key, None)
-        _parallel_pool_max_workers.pop(key, None)
-        if pool is not None:
-            pool.shutdown(wait=False, cancel_futures=False)
+    for home in home_keys:
+        _parallel_slot_reservations.pop(home, None)
+        for key in (home, (home, "reserved")):
+            pool = _parallel_pools.pop(key, None)
+            _parallel_pool_max_workers.pop(key, None)
+            if pool is not None:
+                pool.shutdown(wait=False, cancel_futures=False)
 
 
 def _shutdown_parallel_pool() -> None:
@@ -1227,6 +1251,7 @@ def _shutdown_parallel_pool() -> None:
         pool.shutdown(wait=True, cancel_futures=False)
     _parallel_pools.clear()
     _parallel_pool_max_workers.clear()
+    _parallel_slot_reservations.clear()
 
 
 atexit.register(_shutdown_parallel_pool)

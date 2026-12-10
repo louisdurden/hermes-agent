@@ -18,8 +18,23 @@ def conn(tmp_path, monkeypatch):
         yield db
 
 
+
+def test_cron_pause_ids_do_not_block_an_unrelated_kanban_claim(conn, monkeypatch, tmp_path):
+    state = tmp_path / "run" / "token-budget.json"
+    state.parent.mkdir(exist_ok=True)
+    state.write_text(json.dumps({"paused": ["paused-cron-job"]}))
+    monkeypatch.setattr(budget.time, "time", lambda: 1_000_000)
+    monkeypatch.setattr(budget.subprocess, "run", lambda *args, **kwargs:
+        budget.subprocess.CompletedProcess(args, 0, json.dumps({"used_percent": 37, "resets_at": 1_550_000})))
+    root = kb.create_task(conn, title="Independent Kanban task")
+    assert budget.promotion_allowed(conn, root, dry_run=True)
+
+    state.write_text(json.dumps({"paused": True}))
+    assert not budget.promotion_allowed(conn, root, dry_run=True)
+
+
 def test_budget_sums_retries_children_and_warns_once(conn, monkeypatch):
-    monkeypatch.setattr(budget, 'load_defaults', lambda: {})
+    monkeypatch.setattr(budget, 'load_defaults', dict)
     root = kb.create_task(conn, title='root', body='budget_tokens: 100\nbudget_seconds: 1000')
     child = kb.create_task(conn, title='child', creator_task_id=root)
     first = kb.claim_task(conn, child)
