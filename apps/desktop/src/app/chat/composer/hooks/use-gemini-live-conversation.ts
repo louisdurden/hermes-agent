@@ -28,6 +28,8 @@ export function useGeminiLiveConversation(profile: string | null) {
   const nextPlayAtRef = useRef(0)
   const scheduledSourcesRef = useRef<AudioBufferSourceNode[]>([])
   const runningRef = useRef(false)
+  const voicedRef = useRef(false)
+  const interruptionFrameAt = useRef<number | null>(null)
 
   const stopAllScheduledAudio = useCallback(() => {
     for (const source of scheduledSourcesRef.current) {
@@ -87,7 +89,7 @@ export function useGeminiLiveConversation(profile: string | null) {
       micContextRef.current = context
 
       const source = context.createMediaStreamSource(stream)
-      const processor = context.createScriptProcessor(4_096, 1, 1)
+      const processor = context.createScriptProcessor(1_024, 1, 1)
       micProcessorRef.current = processor
 
       source.connect(processor)
@@ -102,11 +104,20 @@ export function useGeminiLiveConversation(profile: string | null) {
         const ratio = context.sampleRate / 16_000
         const outLength = Math.floor(input.length / ratio)
         const out = new Int16Array(outLength)
+        let energy = 0
 
         for (let i = 0; i < outLength; i += 1) {
           const s = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]))
           out[i] = s < 0 ? s * 0x80_00 : s * 0x7f_ff
+          energy += s * s
         }
+        // Estimate onset from the captured block while output is queued. This
+        // is a local timing marker, not Gemini's speech detector.
+        const voiced = outLength > 0 && energy / outLength >= 0.015 ** 2
+        if (voiced && !voicedRef.current && scheduledSourcesRef.current.length > 0) {
+          interruptionFrameAt.current = performance.now()
+        }
+        voicedRef.current = voiced
 
         const bytes = new Uint8Array(out.buffer)
         let binary = ''
@@ -125,6 +136,8 @@ export function useGeminiLiveConversation(profile: string | null) {
   }, [])
 
   const stopMic = useCallback(() => {
+    interruptionFrameAt.current = null
+    voicedRef.current = false
     if (micProcessorRef.current) {
       try {
         micProcessorRef.current.disconnect()
@@ -206,6 +219,21 @@ export function useGeminiLiveConversation(profile: string | null) {
         return
       }
 
+      if (data.serverContent?.interrupted) {
+        const signalAt = performance.now()
+        const frameAt = interruptionFrameAt.current
+        interruptionFrameAt.current = null
+        const queued = scheduledSourcesRef.current.length
+        stopAllScheduledAudio()
+        const stopMs = Math.round(performance.now() - signalAt)
+        const frameMs = frameAt === null ? null : Math.round(signalAt - frameAt)
+        const capture = frameMs !== null && frameMs >= 0 && frameMs <= 5000 ? frameMs : 'na'
+        console.info(`[gemini-live-interruption] frame_to_signal_ms=${capture} signal_to_stop_ms=${stopMs} queued_sources=${queued}`)
+        setStatus('listening')
+
+        return
+      }
+
       const parts = data.serverContent?.modelTurn?.parts
 
       if (parts) {
@@ -223,11 +251,6 @@ export function useGeminiLiveConversation(profile: string | null) {
             playPcmChunk(new Int16Array(bytes.buffer), rate)
           }
         }
-      }
-
-      if (data.serverContent?.interrupted) {
-        stopAllScheduledAudio()
-        setStatus('listening')
       }
     }
 

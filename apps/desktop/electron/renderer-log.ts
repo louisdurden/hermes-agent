@@ -71,6 +71,14 @@ export function formatRendererConsoleLine(label: string, details: ConsoleMessage
 
   // Retain the existing quiet console policy outside this support diagnostic.
   const isWakeWarning = details.level === 'warning' && details.message.startsWith('[bot-wake] ')
+  // Admit only the timing schema. Never persist arbitrary renderer info with
+  // this marker, even if a renderer or extension sends unexpected content.
+  const isGeminiTiming = details.level === 'info' &&
+    /^\[gemini-live-interruption\] frame_to_signal_ms=(?:na|[0-9]{1,4}) signal_to_stop_ms=[0-9]{1,6} queued_sources=[0-9]{1,6}$/.test(details.message)
+
+  if (isGeminiTiming) {
+    return details.message
+  }
 
   if (details.level !== 'error' && !isWakeWarning) {
     return null

@@ -72,7 +72,7 @@ class GeminiLiveSession:
 
         url = GEMINI_WS_URL_TEMPLATE.format(key=self._api_key)
         while True:
-            counts = {"setup": False, "input_audio": 0, "input_voiced": 0, "output_audio": 0, "turns": 0}
+            counts = {"setup": False, "input_audio": 0, "input_voiced": 0, "output_audio": 0, "turns": 0, "interruptions": 0}
             goaway = False
             try:
                 async with websockets.connect(url, max_size=4 * 1024 * 1024, open_timeout=25) as upstream:
@@ -107,6 +107,7 @@ class GeminiLiveSession:
                             counts["setup"] |= "setupComplete" in event
                             content = event.get("serverContent", {})
                             counts["turns"] += int(content.get("turnComplete") is True)
+                            counts["interruptions"] += int(content.get("interrupted") is True)
                             counts["output_audio"] += sum(
                                 1 for item in content.get("modelTurn", {}).get("parts", [])
                                 if item.get("inlineData", {}).get("mimeType", "").startswith("audio/")
