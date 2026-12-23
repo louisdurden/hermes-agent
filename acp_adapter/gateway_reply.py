@@ -1,5 +1,5 @@
 """How a gateway turn's reply reaches the editor: ``messageId`` grouping, exactly-once final text, tool and
-permission bubbles closed as the in-process agent closed them. Mixed into ``GatewayACPAgent``, whose state
+permission bubbles closed. Mixed into ``GatewayACPAgent``, whose state
 (``_conn``, ``_streamed``, ``_segments``, ``_tool_args``, ``_message_ids``, ``_cut``) it reads and updates."""
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def _text(payload):
 
 class GatewayReplyMixin:
     async def _project_tool(self, kind, sid, editor_id, aid, payload):
-        """``tool.start`` / ``tool.complete`` as the in-process callbacks projected them (#134889 ACP-15)."""
+        """``tool.start`` / ``tool.complete`` as ACP tool-call updates (#134889 ACP-15)."""
         from acp_adapter.tools import build_tool_complete, build_tool_start, coerce_tool_args
         # In-process turns publish ``tool_name``; managed workers publish ``name``.
         tool_name = payload.get("tool_name") or payload.get("name") or "tool"
@@ -48,8 +48,17 @@ class GatewayReplyMixin:
         call it left open (blocked by a guard, an approval denied) ends ``failed``, as the in-process agent
         flushed them at turn end. Shared by ``message.complete`` and a retry's terminal receipt."""
         remainder = self._final_remainder(aid, payload)
+        from agent.conversation_loop import INTERRUPT_WAITING_FOR_MODEL_PREFIX
+        text = _text(payload)
+        suppressed = payload.get("outcome") == "cancelled" and text.startswith(INTERRUPT_WAITING_FOR_MODEL_PREFIX)
+        outcome = "suppressed" if suppressed else "failed"
         if remainder and self._conn:
             await self._conn.session_update(session_id=editor_id, update=self._chunk(sid, remainder))
+            outcome = "delivered"
+        elif text and self._conn and not suppressed:
+            outcome = "delivered"
+        from agent.clinical_trace import delivery as record_clinical_delivery
+        record_clinical_delivery(payload.get("clinical_delivery_trace"), outcome=outcome)
         self._end_message(sid)
         await self._flush_open_tools(sid, editor_id, aid)
 
@@ -74,7 +83,7 @@ class GatewayReplyMixin:
             ids.close()
 
     async def _project_side_update(self, kind, sid, editor_id, payload):
-        """Turn events outside the reply text, as the in-process server projected them.
+        """Turn events outside the reply text.
 
         ``reasoning.delta``: the model's reasoning as thought chunks. It never enters the reply's segments,
         so ``message.complete``'s final remainder is unchanged.
@@ -130,7 +139,7 @@ class GatewayReplyMixin:
 
     async def _close_card(self, editor_id, tool_call, options, response):
         """The editor shows a permission request's ``tool_call`` as a pending bubble; once it is answered,
-        close it as the in-process agent did (``permissions.await_permission``): ``completed`` for an allow,
+        close it: ``completed`` for an allow,
         ``failed`` for a reject or a dismissal (#134889 ACP-15)."""
         outcome = getattr(response, "outcome", None)
         allowed = getattr(outcome, "outcome", None) == "selected" and any(

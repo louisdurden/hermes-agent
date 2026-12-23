@@ -33,6 +33,22 @@ async def project(agent, kind, payload, aid='a'):
 
 
 @pytest.mark.asyncio
+async def test_clinical_delivery_trace_follows_gateway_completion(caplog, monkeypatch):
+    from gateway.session_settlement_recovery import completion_payload
+    monkeypatch.setattr('agent.clinical_trace._append_trace_record', lambda payload: None)
+    trace = {'schema': 1, 'trace_id': 'a' * 32, 'platform': 'acp', 'protected': True,
+             'repair_count': 1, 'decision': 'allow'}
+    payload = completion_payload({'admission_id': 'a'}, {'outcome': 'completed'}, 'clinical response',
+                                 {'result': {'clinical_delivery_trace': trace}})
+    with caplog.at_level('INFO', logger='hermes.clinical_delivery_trace'):
+        await project(agent(), 'message.complete', payload)
+    records = [r.message for r in caplog.records if r.message.startswith('clinical_delivery_trace ')]
+    assert len(records) == 1
+    assert '"outcome":"delivered"' in records[0]
+    assert 'clinical response' not in records[0]
+
+
+@pytest.mark.asyncio
 async def test_todo_updated_becomes_the_native_plan_update():
     """The owner publishes ``todo.updated`` for a local viewer's turn (an ACP session is LOCAL);
     the in-process agent sent Zed's task panel a ``plan`` update from the todo result."""
