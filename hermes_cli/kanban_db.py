@@ -3849,14 +3849,15 @@ def delete_task(conn: sqlite3.Connection, task_id: str) -> bool:
 
 # --- Worker context builder (what a spawned worker sees) ---
 
-def build_worker_context(conn: sqlite3.Connection, task_id: str) -> str:
+def build_worker_context(conn: sqlite3.Connection, task_id: str, *, compact: bool = False) -> str:
     """Everything a worker should read about its task: header, body,
     attachments, prior attempts, done-parent handoffs, the assignee's recent
-    work, comments. Lists are tail-capped and fields char-capped
-    (``_CTX_MAX_*``) so the prompt stays bounded on pathological boards."""
+    work, comments. Lists are tail-capped. Fields are whole unless the result is
+    over the tool-result limit, or *compact* is asked for; then each is char-capped
+    (``_CTX_MAX_*``) and says how to read the rest."""
     from hermes_cli.kanban_mission_notebook import build_context
 
-    return build_context(conn, task_id)
+    return build_context(conn, task_id, compact=compact)
 
 
 # --- Stats + SLA helpers ---

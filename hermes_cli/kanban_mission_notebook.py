@@ -124,26 +124,35 @@ def bounded_content(content):
     return "\n\n".join(sections)
 
 
-def build_context(conn, task_id):
+def build_context(conn, task_id, *, compact=False):
     """Render the existing bounded context, keeping facade patch seams intact."""
     import time
     from hermes_cli import kanban_db as kb, kanban_db_context as context
     from hermes_cli.kanban_evidence import append_evidence_context
+    from tools.results import DEFAULT_RESULT_SIZE_CHARS
 
     task = kb.get_task(conn, task_id)
     if not task:
         raise ValueError(f"unknown task {task_id}")
     now = int(time.time())
-    lines = []
-    context._ctx_header(lines, task)
-    append_evidence_context(lines, conn, task)
-    append_context(lines, conn, task)
-    context._ctx_attachments(lines, kb.list_attachments(conn, task_id))
-    context._ctx_prior_attempts(lines, conn, task_id, now)
-    context._ctx_parent_results(lines, conn, task_id, now)
-    context._ctx_role_history(lines, conn, task, now)
-    context._ctx_comments(lines, kb.list_comments(conn, task_id), now)
-    return "\n".join(lines).rstrip() + "\n"
+    # Built once: the gbrain read is remote and must not repeat for the capped render.
+    mission = []
+    append_evidence_context(mission, conn, task)
+    append_context(mission, conn, task)
+
+    def render(capped):
+        lines = []
+        context._ctx_header(lines, task, capped)
+        lines.extend(mission)
+        context._ctx_attachments(lines, kb.list_attachments(conn, task_id))
+        context._ctx_prior_attempts(lines, conn, task_id, now, capped)
+        context._ctx_parent_results(lines, conn, task_id, now, capped)
+        context._ctx_role_history(lines, conn, task, now)
+        context._ctx_comments(lines, kb.list_comments(conn, task_id), task_id, now, capped)
+        return "\n".join(lines).rstrip() + "\n"
+
+    whole = "" if compact else render(False)
+    return whole if whole and len(whole) <= DEFAULT_RESULT_SIZE_CHARS else render(True)
 
 
 def stage_completion(conn, task):

@@ -743,6 +743,8 @@ export const ChatBar = memo(function ChatBar({
   // stay in the panel until resumed, sent, edited, or deleted.
   // A live voice call's in-flight requests (set once the voice engine below is mounted).
   const cancelVoicePendingRef = useRef<(() => void) | undefined>(undefined)
+  // Likewise an Enter still waiting for the busy policy (use-composer-submit).
+  const dropHeldEnterRef = useRef<(() => void) | undefined>(undefined)
 
   const haltRun = useCallback(() => {
     if (sessionLoading) {
@@ -752,6 +754,7 @@ export const ChatBar = memo(function ChatBar({
     // Every explicit halt says so once, whether it came from the Stop button or an Escape.
     announceComposer(t.composer.stopAnnouncement)
     parkQueuedPrompts(activeQueueSessionKeyRef.current)
+    dropHeldEnterRef.current?.()
     // A steer or note the voice still has in flight is cancelled with the run (its refusal never
     // resubmits it), and its waiting requests are retired.
     cancelVoicePendingRef.current?.()
@@ -809,7 +812,7 @@ export const ChatBar = memo(function ChatBar({
     notice: connection?.notice, loading: t.assistant.thread.loadingSession, title: t.settings.quickEntry.sendFailed
   })
 
-  const { queueDraft, steerDraft, submitDraft } = useComposerSubmit({
+  const { dropHeldEnter, queueDraft, steerDraft, submitDraft } = useComposerSubmit({
     busyInputMode,
     compacting,
     activeQueueSessionKey,
@@ -848,6 +851,8 @@ export const ChatBar = memo(function ChatBar({
     rememberDraftRetry,
     takeDraftRetry
   })
+
+  dropHeldEnterRef.current = dropHeldEnter
 
   // Trigger / completion engine: @// detection, the adapter-driven item list,
   // popover selection, and chip insertion. The keydown nav block below consumes
