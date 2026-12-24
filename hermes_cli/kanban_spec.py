@@ -51,6 +51,8 @@ def prepare(conn, body, creator_task_id=None):
     from hermes_cli.kanban_tree_budget import root_for
 
     config = load_user_config_effective().get("kanban", {})
+    if not isinstance(config, dict):
+        config = {}
     mode = config.get("require_spec", "warn")
     if mode not in {"warn", "enforce"}:
         raise ValueError("kanban.require_spec debe ser warn o enforce")

@@ -553,6 +553,17 @@ def _neutralize_kanban_memory_guard(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _relax_local_kanban_rules(request, monkeypatch):
+    """Upstream tests use made-up owners and bare cards; each local rule's own tests keep it."""
+    name = request.node.path.name
+    from hermes_cli import kanban_assignees, kanban_db, kanban_spec
+    if name not in ("test_kanban_assignee_validation.py", "test_kanban_manual_assignee.py"):
+        monkeypatch.setattr(kanban_db, "_validated_assignee", kanban_assignees.canonical_assignee)
+    if name != "test_kanban_spec.py":
+        monkeypatch.setattr(kanban_spec, "missing_spec", lambda body, defaults: [])
+
+
+@pytest.fixture(autouse=True)
 def _neutralize_git_safe_directory_read(request, monkeypatch):
     """Skip the ``git config --get-all safe.directory`` pre-read in ``noninteractive_git_env()``.
 
