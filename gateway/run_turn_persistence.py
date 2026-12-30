@@ -335,11 +335,27 @@ class GatewayTurnPersistenceMixin:
     def _hmwa_failed_turn_notice(self, agent_result):
         """Choose retry guidance without assuming completed tool effects can be repeated safely."""
         from gateway.media_repair import _current_turn_messages
-        # Compression during the failed turn can move the slice boundary; the shared helper falls
-        # back to the last user row so tool evidence is not silently dropped.
-        turn_messages = _current_turn_messages(
-            agent_result.get("messages", []) or [], agent_result.get("history_offset", 0),
-        )
+        from session_rules.turns import STEER_DISPLAY_KIND
+        messages = agent_result.get("messages", []) or []
+        # The loop's proven current-turn row wins; otherwise a synthetic/compacted result
+        # (timeout, split, in-place compression) carries history_offset=0 with earlier turns still
+        # in `messages`, so slicing at 0 would scan a prior turn's tool round and pick the partial
+        # copy for a turn that ran no tools. Recover this turn from its newest non-steer user row.
+        start = agent_result.get("current_turn_user_idx")
+        if not (isinstance(start, int) and 0 <= start < len(messages)):
+            history_offset = agent_result.get("history_offset", 0) or 0
+            if history_offset > 0 and len(messages) >= history_offset:
+                start = history_offset
+            else:
+                start = next(
+                    (
+                        index for index in range(len(messages) - 1, -1, -1)
+                        if messages[index].get("role") == "user"
+                        and messages[index].get("display_kind") != STEER_DISPLAY_KIND
+                    ),
+                    len(messages),
+                )
+        turn_messages = _current_turn_messages(messages, start)
         if any(
             message.get("role") == "tool"
             or (message.get("role") == "assistant" and message.get("tool_calls"))
